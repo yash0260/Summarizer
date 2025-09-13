@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Text Summarizer</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(135deg, #3b82f6, #9333ea);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+    </style>
+</head>
+<body class="p-4">
+
+    <div class="bg-white/80 backdrop-blur-xl rounded-3xl shadow-2xl p-8 max-w-3xl w-full">
+        <h1 class="text-4xl font-extrabold text-center bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent mb-4">
+            AI Text Summarizer
+        </h1>
+        <p class="text-gray-600 text-center mb-8">Paste your text below and let AI do the heavy lifting 🚀</p>
+
+        <div class="mb-6">
+            <label for="inputText" class="block text-sm font-medium text-gray-700 mb-2">Enter Text:</label>
+            <textarea id="inputText" rows="8" class="w-full p-4 border-2 border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition" placeholder="Paste your text here..."></textarea>
+        </div>
+
+        <button id="summarizeBtn" class="w-full bg-gradient-to-r from-blue-600 to-purple-600 text-white font-semibold py-3 px-4 rounded-xl shadow-lg hover:opacity-90 transition">
+            Summarize
+        </button>
+
+        <div id="loadingIndicator" class="mt-6 text-center text-blue-600 hidden">
+            <svg class="animate-spin h-8 w-8 mx-auto text-blue-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 
+                0 5.373 0 12h4zm2 5.291A7.962 
+                7.962 0 014 12H0c0 3.042 
+                1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            <p class="mt-2 text-sm">Summarizing...</p>
+        </div>
+
+        <div id="summaryOutput" class="mt-6 p-5 bg-gray-50 border border-gray-200 rounded-xl shadow-inner whitespace-pre-wrap break-words text-gray-800">
+            <p class="text-gray-400 italic">Your summary will appear here.</p>
+        </div>
+        
+        <div id="messageBox" class="mt-6 p-4 rounded-xl hidden text-sm font-medium shadow-md"></div>
+    </div>
+
+    <script>
+    
+        const API_KEY = "YOUR_GEMINI_API_KEY_HERE" 
+        const API_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=" + API_KEY;
+
+        const inputTextarea = document.getElementById('inputText');
+        const summarizeBtn = document.getElementById('summarizeBtn');
+        const summaryOutput = document.getElementById('summaryOutput');
+        const loadingIndicator = document.getElementById('loadingIndicator');
+        const messageBox = document.getElementById('messageBox');
+
+        function showMessage(message, type = 'info') {
+            messageBox.textContent = message;
+            messageBox.className = "mt-6 p-4 rounded-xl text-sm font-medium shadow-md block";
+            if (type === 'error') {
+                messageBox.classList.add('bg-red-100', 'border', 'border-red-400', 'text-red-700');
+            } else {
+                messageBox.classList.add('bg-blue-100', 'border', 'border-blue-400', 'text-blue-700');
+            }
+            messageBox.classList.remove('hidden');
+        }
+        
+        function hideMessage() {
+            messageBox.classList.add('hidden');
+        }
+
+        async function fetchWithExponentialBackoff(url, options, retries = 5) {
+            for (let i = 0; i < retries; i++) {
+                try {
+                    const response = await fetch(url, options);
+                    if (response.status === 429) {
+                        const delay = Math.pow(2, i) * 1000;
+                        await new Promise(resolve => setTimeout(resolve, delay));
+                        continue;
+                    }
+                    if (!response.ok) {
+                        const errorData = await response.json();
+                        throw new Error(`API Error: ${response.status} - ${JSON.stringify(errorData)}`);
+                    }
+                    return response;
+                } catch (error) {
+                    if (i === retries - 1) throw error;
+                }
+            }
+        }
+
+        summarizeBtn.addEventListener('click', async () => {
+            const text = inputTextarea.value.trim();
+
+            if (API_KEY === "YOUR_GEMINI_API_KEY_HERE" || !API_KEY) {
+                showMessage('Please add your actual API key in the script.', 'error');
+                return;
+            }
+
+            if (text === '') {
+                showMessage('Please enter some text to summarize.', 'info');
+                return;
+            }
+
+            hideMessage();
+            summaryOutput.innerHTML = '';
+            loadingIndicator.classList.remove('hidden');
+            
+            const prompt = `Please summarize the following text concisely:\n\n${text}\n\nSummary:`;
+
+            const payload = {
+                contents: [
+                    {
+                        role: "user",
+                        parts: [{ text: prompt }]
+                    }
+                ]
+            };
+
+            try {
+                const response = await fetchWithExponentialBackoff(API_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                
+                const result = await response.json();
+
+                if (result.candidates && result.candidates.length > 0) {
+                    const summary = result.candidates[0].content.parts[0].text;
+                    summaryOutput.textContent = summary;
+                } else {
+                    showMessage('Could not generate summary. Try again.', 'error');
+                }
+            } catch (error) {
+                console.error("Error fetching summary:", error);
+                showMessage('Failed to connect to the summarization service.', 'error');
+            } finally {
+                loadingIndicator.classList.add('hidden');
+            }
+        });
+    </script>
+
+</body>
+</html>
